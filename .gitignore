@@ -1,0 +1,32 @@
+# Data: never commit raw or derived corpora (test sets and SOURCES.md are committed)
+data/raw/
+data/processed/
+data/indexes/
+data/cache/
+*.npy
+
+# Results: large per-question outputs stay local
+results/per_question/
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+dist/
+build/
+
+# Editors and OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+~$*

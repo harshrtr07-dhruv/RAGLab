@@ -24,3 +24,8 @@ To activate the environment instead of typing `uv run`:
 - The first install took about 8 minutes. The first model run also downloads about 90 MB.
 - Once a model is cached, setting `HF_HUB_OFFLINE=1` skips the network checks.
 - Leave at least 5 GB of free disk space before installing.
+
+
+- Windows: Windows 11
+- RAM: 16 GB
+- Setup problems: None

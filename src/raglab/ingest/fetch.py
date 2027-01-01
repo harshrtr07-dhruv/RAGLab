@@ -1,4 +1,4 @@
-"""Download the raw corpus listed in data/SOURCES.md.
+"""Download the raw corpus listed in data/SOURCES.md, and the SciFact dataset.
 
 Run ``python -m raglab.ingest.fetch``. Each table row names a file, its link and the SHA-256 of the
 saved file, so both laptops end up with identical documents. For a new row, put ``-`` as the hash:
@@ -6,10 +6,12 @@ the command prints the real one to paste in.
 """
 
 import hashlib
+import io
 import re
 import shutil
 import subprocess
 import sys
+import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from html.parser import HTMLParser
@@ -17,6 +19,10 @@ from pathlib import Path
 
 SOURCES = Path("data/SOURCES.md")
 RAW_DIR = Path("data/raw/corpus1")
+SCIFACT_URL = "https://public.ukp.informatik.tu-darmstadt.de/thakur/BEIR/datasets/scifact.zip"
+SCIFACT_SHA256 = "536e14446a0ba56ed1398ab1055f39fe852686ecad24a6306c80c490fa8e0165"
+SCIFACT_DIR = Path("data/raw/scifact")
+SCIFACT_FILES = ("corpus.jsonl", "queries.jsonl", "qrels/test.tsv", "qrels/train.tsv")
 ROW = re.compile(
     r"^\| (?P<name>[\w-]+\.(?:pdf|txt)) \| \[[^\]]+\]\((?P<url>https://[^)\s]+)\) \|"
     r".*\| `(?P<sha>[0-9a-f]{64}|-)` \|$"
@@ -101,8 +107,8 @@ def release_text(page: str) -> str:
 
 
 def _curl() -> str:
-    # Some government sites leave out part of their certificate chain. The curl that ships with
-    # Windows can complete the chain; Python and the curl in Git Bash cannot.
+    # Some government sites leave out part of their certificate chain. Python then refuses to
+    # connect, but the curl that ships with Windows can complete the chain.
     windows_curl = Path("C:/Windows/System32/curl.exe")
     found = str(windows_curl) if windows_curl.exists() else shutil.which("curl")
     if not found:
@@ -111,7 +117,7 @@ def _curl() -> str:
 
 
 def download(url: str) -> bytes:
-    options = ["-sSL", "--fail", "--retry", "2", "--retry-all-errors", "-m", "90"]
+    options = ["-sSL", "--fail", "--retry", "2", "--retry-all-errors", "-m", "180"]
     command = [_curl(), *options, "-A", "Mozilla/5.0", url]
     result = subprocess.run(command, capture_output=True, check=False)
     if result.returncode != 0:
@@ -143,6 +149,25 @@ def fetch(source: Source, raw_dir: Path) -> tuple[bool, str]:
     return True, status if source.sha256 else f"{status}, sha256 {digest}"
 
 
+def fetch_scifact(target: Path) -> tuple[bool, str]:
+    """Download and unpack SciFact, which we use only to check our metrics."""
+    if all((target / name).exists() for name in SCIFACT_FILES):
+        return True, "already here"
+    try:
+        content = download(SCIFACT_URL)
+    except RuntimeError as error:
+        return False, str(error)
+    digest = hashlib.sha256(content).hexdigest()
+    if digest != SCIFACT_SHA256:
+        return False, f"the content has changed (got {digest})"
+    with zipfile.ZipFile(io.BytesIO(content)) as archive:
+        for name in SCIFACT_FILES:
+            path = target / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(archive.read(f"scifact/{name}"))
+    return True, "downloaded"
+
+
 def main() -> int:
     sources = parse_sources(SOURCES.read_text(encoding="utf-8"))
     RAW_DIR.mkdir(parents=True, exist_ok=True)
@@ -152,7 +177,9 @@ def main() -> int:
         print(f"{'ok  ' if ok else 'FAIL'} {source.name}: {message}")
     failures = sum(not ok for ok, _ in results)
     print(f"{len(sources) - failures} of {len(sources)} documents ready in {RAW_DIR.as_posix()}")
-    return 1 if failures else 0
+    scifact_ok, message = fetch_scifact(SCIFACT_DIR)
+    print(f"{'ok  ' if scifact_ok else 'FAIL'} SciFact: {message}")
+    return 1 if failures or not scifact_ok else 0
 
 
 if __name__ == "__main__":

@@ -1,4 +1,6 @@
 import hashlib
+import io
+import zipfile
 
 import pytest
 
@@ -48,3 +50,20 @@ def test_fetch_rejects_pages_that_are_not_pdfs(tmp_path, monkeypatch):
     monkeypatch.setattr(fetch, "download", lambda url: b"<html>error</html>")
     assert fetch.fetch(Source("a.pdf", "https://x", None), tmp_path)[0] is False
     assert not list(tmp_path.iterdir())
+
+
+def test_fetch_scifact_checks_hash_then_unpacks(tmp_path, monkeypatch):
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        for name in fetch.SCIFACT_FILES:
+            archive.writestr(f"scifact/{name}", name)
+    monkeypatch.setattr(fetch, "download", lambda url: buffer.getvalue())
+
+    assert fetch.fetch_scifact(tmp_path)[0] is False
+    assert not list(tmp_path.iterdir())
+
+    digest = hashlib.sha256(buffer.getvalue()).hexdigest()
+    monkeypatch.setattr(fetch, "SCIFACT_SHA256", digest)
+    assert fetch.fetch_scifact(tmp_path) == (True, "downloaded")
+    assert (tmp_path / "qrels/test.tsv").read_text() == "qrels/test.tsv"
+    assert fetch.fetch_scifact(tmp_path) == (True, "already here")
